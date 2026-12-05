@@ -44,6 +44,10 @@ This application is designed for local deployment. The backend must be running o
 - You can find a list of recommended models in my [Hugging Face Collections](https://huggingface.co/SerialKicked/collections)
 - For TTS functionalities, KoboldCPP API is required
 
+## 📖 Documentation
+
+Full documentation lives in the [`docs/`](docs/README.md) folder: getting started, the multi-tier memory system, topical memory (RAG + keywords), background agents, tools and skills, llama.cpp management, privacy and encryption, and known limitations.
+
 ## License
 
 Lethe AI Chat is under [CC BY-NC-SA 4.0](https://github.com/SerialKicked/ChatAI/tree/master?tab=License-1-ov-file#readme). You may not use this code for commercial purposes.
