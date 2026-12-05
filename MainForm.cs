@@ -631,17 +631,24 @@ namespace LetheChat
             // finalized before the edit gets applied, the edit finds nothing and is dropped (see WebUI.EditMessage).
             var live = webUI.LiveMessageGuid;
 
-            if (!_impersonatemode && !string.IsNullOrEmpty(LLMEngine.Instruct.ThinkingStart) && _currentgencalls <= 1 && live != Guid.Empty)
+            // Switch the placeholder to "thinking" only when thinking content is actually streaming;
+            // until then it keeps its "reading your message" text (a tool call is not thinking either).
+            if (!_impersonatemode && e.Channel == InferenceChannel.Thinking && !string.IsNullOrEmpty(LLMEngine.Instruct.ThinkingStart) && _currentgencalls <= 1 && live != Guid.Empty)
             {
-                var thoughts = ChatRender.GetMessagePrefix(AuthorRole.Assistant) + $"*{LLMEngine.Bot.GetIdentifier()} is thinking...*";
+                var thoughts = $"*{LLMEngine.Bot.GetIdentifier()} is thinking...*";
                 await webUI.EditMessage(thoughts, null, null, live);
             }
 
             switch (e.Channel)
             {
                 case InferenceChannel.ToolCall:
-                    if (e.ToolCall is not null)
-                        _currentgenerationThink.AppendLinuxLine().AppendLinuxLine($"[Tool Call: {e.ToolCall.FunctionName}]");
+                    // Live tool activity renders as a card on the message being generated.
+                    if (e.ToolCall is not null && live != Guid.Empty)
+                        await webUI.ToolCallStarted(live, e.ToolCall);
+                    break;
+                case InferenceChannel.ToolResult:
+                    if (e.ToolResult is not null && live != Guid.Empty)
+                        await webUI.ToolCallFinished(live, e.ToolResult);
                     break;
                 case InferenceChannel.Text:
                     _currentgeneration.Append(e.Text);
@@ -666,15 +673,16 @@ namespace LetheChat
                         return;
                     var stringfix = _currentgeneration.ToString().StripThinkTags();
                     if (string.IsNullOrEmpty(stringfix))
-                        stringfix = $"*{LLMEngine.Bot.GetIdentifier()} is thinking...*";
+                        stringfix = _currentgenerationThink.Length > 0
+                            ? $"*{LLMEngine.Bot.GetIdentifier()} is thinking...*"
+                            : $"*{LLMEngine.Bot.GetIdentifier()} is reading your message...*";
                     else
                         stringfix = stringfix.FixRoleplayString(Program.Settings.RoleplayFormatting, true);
 
                     if (Program.Settings.EmojiRemoval && (Program.Settings.EmojiRemovalEscalation >= 1 || Program.Settings.EmojiBaseRemoval >= 1))
                         stringfix = EmojiFilter.RemoveAllEmojis(stringfix);
 
-                    var MsgPrefix = ChatRender.GetMessagePrefix(AuthorRole.Assistant);
-                    await webUI.EditMessage(MsgPrefix + stringfix, _currentgenerationThink.ToString().StripThinkTags(), null, live);
+                    await webUI.EditMessage(stringfix, _currentgenerationThink.ToString().StripThinkTags(), null, live);
                 }
                 else
                 {
@@ -778,13 +786,11 @@ namespace LetheChat
                 if (Program.Settings.EmojiRemoval)
                     stringfix = EmojiFilter.RemoveEscalatingPerParagraphEmojis(stringfix, Program.Settings.EmojiBaseRemoval, Program.Settings.EmojiRemovalEscalation);
 
-                var MsgPrefix = ChatRender.GetMessagePrefix(AuthorRole.Assistant);
-
                 var msg = LLMEngine.Bot.History.LogMessage(AuthorRole.Assistant, stringfix, LLMEngine.User, LLMEngine.Bot);
                 msg.ThinkBlock = thinkblock;
                 // The message is in the history now. Turn the placeholder into it; if the placeholder is gone for any
                 // reason (reload, race with a group chain...), rebuild the page from the history, which is the truth.
-                var shown = live != Guid.Empty && await webUI.EditMessage(MsgPrefix + stringfix, thinkblock, msg.Guid, live);
+                var shown = live != Guid.Empty && await webUI.EditMessage(stringfix, thinkblock, msg.Guid, live);
                 PrepareResponse();
 
                 if (!shown || _forcereload || Program.Settings.MaxMessagesOnScreen <= LLMEngine.History.CurrentSession.Messages.Count)
@@ -1233,28 +1239,34 @@ namespace LetheChat
 
             var msgs = LLMEngine.History.CurrentSession.Messages;
 
-            // Remove any trailing hidden messages (not shown in UI)
-            if (!Program.Settings.ShowHiddenMessages)
-                while (msgs.Count > 0 && msgs[^1].Hidden)
-                    LLMEngine.History.RemoveLast();
-
-            // Now remove the last visible message (shown in UI), if any remain
-            var removedVisible = false;
-            if (msgs.Count > 0)
+            // A trailing run of hidden messages is a tool chain whose turn never produced a visible
+            // answer (cancelled or interrupted mid-chain). It has no row on screen, so it IS the
+            // deletion for this press: eating the visible message before it too would remove more
+            // than the user can see going away.
+            if (!Program.Settings.ShowHiddenMessages && msgs.Count > 0 && msgs[^1].Hidden)
             {
-                LLMEngine.History.RemoveLast();
-                removedVisible = true;
+                var removedHidden = 0;
+                while (msgs.Count > 0 && msgs[^1].Hidden)
+                {
+                    LLMEngine.History.RemoveLast();
+                    removedHidden++;
+                }
+                LLMEngine.InvalidatePromptCache();
+                statusbar.Items[1].Text = $"Removed {removedHidden} tool message{(removedHidden > 1 ? "s" : "")} left by an unfinished turn.";
+                return;
             }
 
-            // Now remove any trailing hidden messages again
+            // Remove the last visible message (shown in UI), then the hidden tool messages that
+            // belonged to its turn, so the next press lands on the previous visible message.
+            if (msgs.Count == 0)
+                return;
+            LLMEngine.History.RemoveLast();
             if (!Program.Settings.ShowHiddenMessages)
                 while (msgs.Count > 0 && msgs[^1].Hidden)
                     LLMEngine.History.RemoveLast();
 
             LLMEngine.InvalidatePromptCache();
-
-            if (removedVisible)
-                await webUI.RemoveLastMessage();
+            await webUI.RemoveLastMessage();
         }
 
         private void UseCharacterDefinedSampler()

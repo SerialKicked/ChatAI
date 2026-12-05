@@ -1,0 +1,542 @@
+/* LetheChat chat log renderer.
+   Theme values arrive from the app through CSS variables (see the theme/init command in chat.js). */
+
+:root {
+    --fs: 15px;
+    --ink: rgb(205, 205, 205);
+    --ink-dim: rgb(150, 150, 150);
+    --panel: rgba(18, 18, 22, 0.82);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --accent-user: rgb(94, 148, 196);
+    --accent-assistant: rgb(150, 150, 155);
+    --accent-tool: rgb(196, 158, 74);
+    --accent-system: rgb(170, 90, 90);
+    --ok: rgb(96, 180, 96);
+    --err: rgb(200, 90, 90);
+    --running: rgb(196, 158, 74);
+    --code-bg: rgba(10, 10, 14, 0.85);
+}
+
+html {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    font-family: "Segoe UI", "Noto Sans", sans-serif;
+    font-size: var(--fs);
+    color: var(--ink);
+    background-color: rgb(28, 28, 32);
+    background-size: cover;
+    background-attachment: fixed;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-sizing: border-box;
+}
+
+#chatContainer {
+    max-width: 95%;
+    margin: 0 auto;
+    padding: 16px 14px 24px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* ---------- message rows ---------- */
+
+.msg {
+    display: flex;
+    align-items: flex-start;
+    border: 1px solid var(--panel-border);
+    border-left: 3px solid var(--accent-assistant);
+    border-radius: 10px;
+    background-color: var(--panel);
+    backdrop-filter: blur(2px);
+    padding: 10px 12px 10px 0;
+    animation: msg-in 160ms ease-out;
+}
+
+@keyframes msg-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
+.msg-user { border-left-color: var(--accent-user); }
+.msg-tool { border-left-color: var(--accent-tool); }
+.msg-system { border-left-color: var(--accent-system); }
+
+.msg-portrait {
+    flex: 0 0 64px;
+    display: flex;
+    justify-content: center;
+    padding-top: 2px;
+}
+
+.msg-portrait img {
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.msg-body {
+    flex: 1;
+    min-width: 0;
+    padding-left: 4px;
+}
+
+.msg-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 2px;
+}
+
+.msg-author {
+    font-weight: 600;
+    color: rgb(235, 235, 235);
+}
+
+.msg-user .msg-author { color: rgb(158, 192, 224); }
+
+.msg-time {
+    font-size: 0.78em;
+    color: var(--ink-dim);
+}
+
+.msg-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.msg:hover .msg-actions,
+.msg:focus-within .msg-actions {
+    opacity: 1;
+}
+
+.msg-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--ink-dim);
+    cursor: pointer;
+}
+
+.msg-action:hover {
+    color: rgb(235, 235, 235);
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.msg-action svg {
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+}
+
+.msg-action.is-copied {
+    color: var(--ok);
+    border-color: var(--ok);
+}
+
+/* ---------- markdown content ---------- */
+
+.msg-text {
+    line-height: 1.45;
+    overflow-wrap: break-word;
+}
+
+.msg-text > :first-child { margin-top: 0; }
+.msg-text > :last-child { margin-bottom: 0; }
+
+em { color: rgb(230, 220, 120); }
+strong { color: rgb(235, 130, 100); }
+a { color: rgb(212, 175, 55); }
+
+h1, h2, h3, h4, h5 {
+    margin: 0.5em 0 0.3em 0;
+    color: rgb(235, 235, 235);
+}
+h1 { font-size: 1.3em; }
+h2 { font-size: 1.25em; }
+h3 { font-size: 1.2em; }
+h4 { font-size: 1.15em; }
+h5 { font-size: 1.1em; }
+
+.msg-text code:not(pre code) {
+    background: var(--code-bg);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+    font-size: 0.92em;
+}
+
+.codeblock {
+    position: relative;
+    margin: 0.5em 0;
+}
+
+.codeblock pre {
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--code-bg);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    overflow-x: auto;
+}
+
+.codeblock pre code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 0.9em;
+    background: transparent;
+    padding: 0;
+}
+
+.code-copy {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 2px 8px;
+    font-size: 0.72em;
+    color: var(--ink-dim);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.codeblock:hover .code-copy {
+    opacity: 1;
+}
+
+.code-copy:hover {
+    color: rgb(235, 235, 235);
+}
+
+blockquote {
+    margin: 0.4em 0;
+    padding: 2px 12px;
+    border-left: 3px solid rgba(255, 255, 255, 0.18);
+    color: var(--ink-dim);
+}
+
+table {
+    border-collapse: collapse;
+    margin: 0.5em 0;
+}
+th, td {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 4px 10px;
+}
+
+hr {
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- thinking block ---------- */
+
+.msg-think {
+    margin: 2px 0 6px 0;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.msg-think.is-empty {
+    display: none;
+}
+
+.msg-think summary {
+    padding: 4px 10px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.85em;
+    color: var(--ink-dim);
+    list-style-position: inside;
+}
+
+.msg-think summary:hover {
+    color: var(--ink);
+}
+
+.msg-think[open] summary {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.msg-think-content {
+    padding: 6px 12px;
+    font-size: 0.92em;
+    color: var(--ink-dim);
+    font-style: italic;
+}
+
+/* ---------- tool cards ---------- */
+
+.tool-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0;
+}
+
+.tool-cards:empty {
+    display: none;
+}
+
+.tool-card {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    overflow: hidden;
+}
+
+.tool-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.tool-card-head:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.tool-glyph {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+}
+
+.tool-glyph svg {
+    width: 14px;
+    height: 14px;
+    fill: var(--accent-tool);
+}
+
+.tool-name {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 0.88em;
+    color: rgb(220, 200, 140);
+}
+
+.tool-pill {
+    margin-left: auto;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.72em;
+    white-space: nowrap;
+}
+
+.tool-card.is-running .tool-pill {
+    color: var(--running);
+    border: 1px solid var(--running);
+}
+
+.tool-card.is-ok .tool-pill {
+    color: var(--ok);
+    border: 1px solid var(--ok);
+}
+
+.tool-card.is-err .tool-pill {
+    color: var(--err);
+    border: 1px solid var(--err);
+}
+
+.tool-spinner {
+    width: 11px;
+    height: 11px;
+    border: 2px solid rgba(196, 158, 74, 0.25);
+    border-top-color: var(--running);
+    border-radius: 50%;
+    animation: tool-spin 0.9s linear infinite;
+}
+
+@keyframes tool-spin {
+    to { transform: rotate(360deg); }
+}
+
+.tool-card:not(.is-running) .tool-spinner {
+    display: none;
+}
+
+.tool-chevron {
+    color: var(--ink-dim);
+    font-size: 0.85em;
+    transition: transform 120ms ease;
+}
+
+.tool-card.is-open .tool-chevron {
+    transform: rotate(90deg);
+}
+
+.tool-card-detail {
+    display: none;
+    padding: 6px 10px 8px 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tool-card.is-open .tool-card-detail {
+    display: block;
+}
+
+.tool-section {
+    font-size: 0.72em;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-dim);
+    margin: 6px 0 2px 0;
+}
+
+.tool-card pre {
+    margin: 2px 0;
+    padding: 8px 10px;
+    max-height: 260px;
+    overflow: auto;
+    background: var(--code-bg);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 0.82em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---------- image attachments (thumbs + lightbox) ---------- */
+
+.chat-thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 0 2px 0;
+}
+
+.chat-thumb {
+    max-height: 80px;
+    max-width: 128px;
+    border: 1px solid #777;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.85;
+}
+
+.chat-thumb:hover {
+    opacity: 1;
+    border-color: gold;
+}
+
+#img-lightbox {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.9);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    cursor: zoom-out;
+}
+
+#img-lightbox img {
+    max-width: 94vw;
+    max-height: 94vh;
+    border: 1px solid #888;
+}
+
+/* ---------- jump to bottom ---------- */
+
+#jump-bottom {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--panel-border);
+    background: rgba(24, 24, 30, 0.92);
+    color: var(--ink);
+    font-size: 0.82em;
+    cursor: pointer;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+    z-index: 500;
+}
+
+#jump-bottom.is-visible {
+    display: inline-flex;
+}
+
+#jump-bottom:hover {
+    background: rgba(44, 44, 52, 0.95);
+}
+
+#jump-bottom .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-user);
+}
+
+/* ---------- narrow layouts (window snapped small, webview squeezed by form chrome) ---------- */
+
+@media (max-width: 560px) {
+    #chatContainer {
+        max-width: 100%;
+        padding: 8px 6px 16px 6px;
+        gap: 8px;
+    }
+
+    .msg {
+        padding: 8px 8px 8px 0;
+    }
+
+    .msg-portrait {
+        flex-basis: 46px;
+    }
+
+    .msg-portrait img {
+        width: 38px;
+        height: 38px;
+    }
+
+    .tool-card pre {
+        max-height: 180px;
+    }
+}
+
+/* ---------- scrollbar ---------- */
+
+::-webkit-scrollbar {
+    width: 10px;
+}
+::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.25);
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+}

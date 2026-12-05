@@ -167,23 +167,41 @@ namespace LetheChat
         /// has no displayable image attachments. Missing or unreadable files are skipped,
         /// mirroring the prompt-building behavior.
         /// </summary>
-        public static string BuildThumbsHtml(SingleMessage message)
+        public static string BuildThumbsHtml(SingleMessage message) => BuildThumbsHtml(message.ImagePaths);
+
+        /// <summary>
+        /// Builds the thumbnail strip HTML for a set of image paths or http(s) URLs (tool results
+        /// can attach either). Local files get an inline base64 thumbnail and a broker URL for the
+        /// full view; remote URLs are referenced directly for both.
+        /// </summary>
+        public static string BuildThumbsHtml(IEnumerable<string>? paths)
         {
-            if (message.ImagePaths.Count == 0)
+            if (paths == null)
                 return string.Empty;
 
             var sb = new StringBuilder();
-            foreach (var path in message.ImagePaths)
+            foreach (var path in paths)
             {
-                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                if (string.IsNullOrWhiteSpace(path))
                     continue;
-                var thumb = GetThumbBase64(path);
-                if (thumb == null)
-                    continue;
-                var fullUrl = RegisterImage(path);
+                string thumbSrc;
+                string fullUrl;
+                if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    thumbSrc = fullUrl = SecurityElement.Escape(path) ?? path;
+                }
+                else
+                {
+                    if (!File.Exists(path))
+                        continue;
+                    var thumb = GetThumbBase64(path);
+                    if (thumb == null)
+                        continue;
+                    thumbSrc = "data:image/jpeg;base64," + thumb;
+                    fullUrl = RegisterImage(path);
+                }
                 var name = SecurityElement.Escape(Path.GetFileName(path)) ?? "image";
-                sb.Append("<img class='chat-thumb' src='data:image/jpeg;base64,")
-                    .Append(thumb)
+                sb.Append("<img class='chat-thumb' src='").Append(thumbSrc)
                     .Append("' data-full='").Append(fullUrl)
                     .Append("' title='").Append(name)
                     .Append("' alt='").Append(name).Append("' />");

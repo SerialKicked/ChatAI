@@ -1,5 +1,4 @@
-﻿using CommunityToolkit.HighPerformance;
-using LetheAISharp;
+﻿using LetheAISharp;
 using LetheAISharp.Files;
 using LetheAISharp.LLM;
 using LetheChat.Files;
@@ -14,7 +13,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
-using System.Text;
 
 namespace LetheChat
 {
@@ -52,6 +50,14 @@ namespace LetheChat
         }
     }
 
+    /// <summary>
+    /// Drives the chat WebView2. The page (data/webchat/chat.html) is a small self-contained renderer:
+    /// it loads once, signals "ready", and from then on every change arrives as a JSON command
+    /// (append/update/remove/reset/toolStart/toolEnd/theme) posted with PostWebMessageAsJson. Markdown
+    /// is rendered here with Markdig and travels as HTML inside those commands; the page never re-parses
+    /// markdown and C# never builds JS string literals. Commands sent before the page is ready are
+    /// queued and flushed in order when it signals.
+    /// </summary>
     public class WebUI(MainForm form, WebView2 webview)
     {
         /// <summary>
@@ -62,16 +68,16 @@ namespace LetheChat
             .UseEmojiAndSmiley()
             .UseAutoLinks()
             .Use(new QuoteColorExtension())
-            .Build();   
+            .Build();
+
+        private const string PageUrl = "https://appassets.test/webchat/chat.html";
 
         private readonly WebView2 web_chat = webview;
         private readonly MainForm mainForm = form;
 
         /// <summary>
-        /// // Helper method to use Invoke with async methods
+        /// Helper method to use Invoke with async methods
         /// </summary>
-        /// <param name="func"></param>
-        /// <returns></returns>
         private Task<bool> InvokeAsync(Func<Task> func)
         {
             // Completed on the UI thread: without RunContinuationsAsynchronously, every caller awaiting this with
@@ -94,10 +100,9 @@ namespace LetheChat
 
         #region *** DOM operation serialization ***
 
-        // WebView2 is not forgiving: a script executed while a navigation is in flight runs against a document that is
-        // about to be thrown away (or not at all), and a reload that is not awaited makes every later script racy.
-        // So every operation touching the page goes through RunDom: they run one at a time, in arrival order, on the UI
-        // thread, and a reload only completes once the new document is loaded.
+        // Every operation touching the page goes through RunDom: they run one at a time, in arrival order,
+        // on the UI thread. PostWebMessageAsJson preserves that order on the page side, so the DOM state
+        // mirrored in _onScreen always matches what the page has (or will have once the queue flushes).
         private readonly SemaphoreSlim _domGate = new(1, 1);
 
         private async Task RunDom(Func<Task> op)
@@ -117,6 +122,70 @@ namespace LetheChat
                 _domGate.Release();
             }
         }
+
+        private Task RunDom(Action op) => RunDom(() =>
+        {
+            op();
+            return Task.CompletedTask;
+        });
+
+        #endregion
+
+        #region *** Page readiness and command queue ***
+
+        // True once the page has loaded and signaled "ready". Until then commands queue up and flush
+        // in order on the ready signal, so callers never need to care about navigation timing.
+        private bool _pageReady;
+        private readonly Queue<string> _pendingCommands = new();
+
+        /// <summary> Guids of the messages currently on the page, in display order. </summary>
+        private readonly List<string> _onScreen = [];
+
+        /// <summary> Runs inside the gate. Queues when the page is not up yet. </summary>
+        private void SendCore(string json)
+        {
+            if (!_pageReady || web_chat.CoreWebView2 == null)
+            {
+                _pendingCommands.Enqueue(json);
+                return;
+            }
+            web_chat.CoreWebView2.PostWebMessageAsJson(json);
+        }
+
+        /// <summary>
+        /// Serializes and posts a command to the page. <paramref name="beforeSend"/> mutates mirrored
+        /// DOM state (and runs whether or not the command ends up queued: a queued command still lands).
+        /// </summary>
+        private Task PostAsync(object command, Action? beforeSend = null)
+        {
+            var json = WebChatProtocol.Serialize(command);
+            return RunDom(() =>
+            {
+                beforeSend?.Invoke();
+                SendCore(json);
+            });
+        }
+
+        private object BuildThemeCommand(string type) => new
+        {
+            type,
+            fontSize = Program.Settings.FontSize,
+            background = Program.Settings.BackgroundFile
+        };
+
+        /// <summary> Reapplies font size and background to the page without touching the messages. </summary>
+        public Task ApplyTheme() => PostAsync(BuildThemeCommand("theme"));
+
+        /// <summary> Runs on the page's "ready" signal: apply the theme, then flush queued commands. </summary>
+        private Task OnPageReady() => RunDom(() =>
+        {
+            if (_pageReady || web_chat.CoreWebView2 == null)
+                return;
+            _pageReady = true;
+            web_chat.CoreWebView2.PostWebMessageAsJson(WebChatProtocol.Serialize(BuildThemeCommand("init")));
+            while (_pendingCommands.Count > 0)
+                web_chat.CoreWebView2.PostWebMessageAsJson(_pendingCommands.Dequeue());
+        });
 
         #endregion
 
@@ -152,226 +221,13 @@ namespace LetheChat
 
         #endregion
 
-        private static string InjectDialogHtml(string imgPath, string dialog, string? thinking, Guid messageGuid, string? imagesHtml = null)
-        {
-            // dialog should already be sanitized for HTML; the pipeline calling this produces the HTML
-            // Ensure both .thinking-content and .message-raw exist so JS paths always have a target.
-            string think = thinking ?? string.Empty;
-            string images = imagesHtml ?? string.Empty;
-            return $@"
-        <div class='chat-message' data-message-guid='{messageGuid}'>
-            <div class='portrait'>
-                <img src='https://appassets.test/img/{imgPath}' alt='Portrait' width='60'>
-            </div>
-            <div class='message-content'>
-                <div class='thinking-content'>{think}</div>
-                <div class='message-raw'>
-                    {dialog}
-                </div>
-                {images}
-            </div>
-        </div>";
-        }
-
-        private static string InjectDialogCSS(string htmlContent)
-        {
-            string css = $@"
-                <style>
-                    body {{ 
-                        max-height: 100%;
-                        overflow-y: auto;
-                        overflow-x: hidden;
-                        padding: 16px;
-                        font-size: {Program.Settings.FontSize}px;
-                        width: 100%;
-                        box-sizing: border-box;
-                        background-image: url('https://appassets.test/background/{Program.Settings.BackgroundFile}');
-                        background-size: cover; /* Ensures the image covers the entire background */
-                        background-attachment: fixed; /* Keeps the background image fixed in place */
-                        background-position: center; /* Centers the background image */
-                        background-repeat: no-repeat; /* Prevents the background image from repeating */
-                    }}
-                    em {{ color: yellow; }}
-                    strong {{ color: Tomato }}
-                    a {{ color: gold }}
-                    h1 {{ font-size: 1.3em; }}
-                    h2 {{ font-size: 1.25em; }}
-                    h3 {{ font-size: 1.2em; }}
-                    h4 {{ font-size: 1.15em; }}
-                    h5 {{ font-size: 1.1em; }}
-
-                    .chat-message {{
-                        display: flex;
-                        align-items: flex-start;
-                        margin-bottom: 10px;
-                        border: 1px solid gray;
-                        background-color: rgba(0, 0, 0, 0.75);
-                        color: rgb(200, 200, 200);
-                    }}
-                    .chatContainer {{
-                    }}
-
-                    .portrait {{
-                        flex: 0 0 70px;
-                        padding: 10px;
-                        margin-right: 0px;
-                    }}
-
-                    .thinking-box {{margin: 5px 0;
-                        border: 1px solid #444;
-                        border-radius: 4px;
-                        overflow: hidden;
-                    }}
-
-                    .thinking-header {{padding: 5px 10px;
-                        background-color: rgba(80, 80, 80, 0.5);
-                        cursor: pointer;
-                        user-select: none;
-                    }}
-
-                    .thinking-content {{display: none;
-                        padding: 10px;
-                        background-color: rgba(40, 40, 40, 0.5);
-                    }}
-
-                    .thinking-box.expanded .thinking-content {{display: block;
-                    }}
-
-                    .message-content {{
-                        flex: 1;
-                        word-wrap: break-word;
-                        padding-right: 10px;
-                    }}
-                    {ChatImageBroker.LightboxCss}
-                </style>";
-                        string scripts = @"
-                <script>
-                    function updateMessageAtIndex(text, index, isthink) {
-                        const messageContents = document.getElementsByClassName('message-content');
-                        if (index >= 0 && index < messageContents.length) {
-                            const messageContent = messageContents[index];
-                            const target = isthink ? 
-                                messageContent.querySelector('.thinking-content') : 
-                                messageContent.querySelector('.message-raw');
-
-                            if (target) {
-                                target.innerHTML = text;
-                            } else {
-                                console.error('Target element not found');
-                            }
-                        } else {
-                            console.error('Index out of bounds');
-                        }
-                    }
-                    function updateMessageBothAtIndex(messageHtml, thinkingHtml, index) {
-                        const messageContents = document.getElementsByClassName('message-content');
-                        if (index >= 0 && index < messageContents.length) {
-                            const messageContent = messageContents[index];
-                            const msgTarget = messageContent.querySelector('.message-raw');
-                            if (msgTarget) {
-                                msgTarget.innerHTML = messageHtml;
-                            } else {
-                                console.error('updateMessageBothAtIndex: .message-raw not found');
-                            }
-                            const thinkTarget = messageContent.querySelector('.thinking-content');
-                            if (thinkTarget) {
-                                thinkTarget.innerHTML = thinkingHtml || '';
-                            } else {
-                                console.error('updateMessageBothAtIndex: .thinking-content not found');
-                            }
-                        } else {
-                            console.error('updateMessageBothAtIndex: index out of bounds');
-                        }
-                    }
-                    function addHtmlAfterLastChatMessage(htmlContent, messageGuid) {
-                        const container = document.getElementById('chatContainer') || document.body;
-                        const chatMessages = container.querySelectorAll('.chat-message');
-
-                        const newDiv = document.createElement('div');
-                        newDiv.className = 'chat-message';
-                        newDiv.setAttribute('data-message-guid', messageGuid);
-                        newDiv.innerHTML = htmlContent;
-
-                        if (chatMessages.length > 0) {
-                            const lastChatMessage = chatMessages[chatMessages.length - 1];
-                            lastChatMessage.insertAdjacentElement('afterend', newDiv);
-                        } else {
-                            // No previous messages: append as first message
-                            container.appendChild(newDiv);
-                        }
-                    }
-                    document.addEventListener('DOMContentLoaded', (event) => 
-                    {
-                        const chatContainer = document.getElementById('chatContainer');
-                        chatContainer.addEventListener('dblclick', (event) => 
-                        {
-                            if (event.target && event.target.classList && event.target.classList.contains('chat-thumb'))
-                                return;
-                            let targetElement = event.target;
-                            while (targetElement && !targetElement.classList.contains('chat-message')) 
-                            {
-                                targetElement = targetElement.parentElement;
-                            }
-                            if (targetElement && targetElement.classList.contains('chat-message')) 
-                            {
-                                const messageGuid = targetElement.getAttribute('data-message-guid');
-                                window.chrome.webview.postMessage({ type: 'EditMessage', guid: messageGuid });
-                            }
-                        });
-                    });         
-                </script>";
-            return $"<html><head>{css}</head><body>{scripts}{ChatImageBroker.LightboxScriptTag}<div id='chatContainer'>{htmlContent}<br/></div></body></html>";
-        }
-
-        private static string AddHtmlMessage(SingleMessage singleMessage)
-        {
-            string img = "gears.png";
-            switch (singleMessage.Role)
-            {
-                case AuthorRole.User:
-                    img = (singleMessage.User as ICharacter)!.Icon;
-                    break;
-                case AuthorRole.Assistant:
-                    img = (singleMessage.Bot as ICharacter)!.Icon;
-                    break;
-                case AuthorRole.Tool:
-                    img = "tools.png";
-                    break;
-            }
-            var msg = singleMessage.Message;
-            var think = singleMessage.ThinkBlock;
-            if (singleMessage.ToolCalls.Count > 0 && singleMessage.Role != AuthorRole.Tool)
-            {
-                msg += "\n\nTool calls:\n";
-                foreach (var call in singleMessage.ToolCalls)
-                {
-                    var res = call.Success ? "Success" : "Failure";
-                    msg += $"- {call.CallId}: {call.FunctionName}() => {res} in {(int)call.Duration.TotalMilliseconds}ms\n";
-                }
-            }
-
-            var html = Markdown.ToHtml(ChatRender.GetMessagePrefix(singleMessage) + msg, CustomMarkDownPipeline);
-            if (!string.IsNullOrEmpty(think))
-            {
-                think = Markdown.ToHtml(think, CustomMarkDownPipeline);
-            }
-            return InjectDialogHtml(img, html, think, singleMessage.Guid, ChatImageBroker.BuildThumbsHtml(singleMessage));
-        }
-
-
         /// <summary>
         /// Removes the last message element of the page (reroll / delete-last). For a message you know the guid of, prefer <see cref="RemoveMessage"/>.
         /// </summary>
-        public Task RemoveLastMessage() => RunDom(async () =>
+        public Task RemoveLastMessage() => PostAsync(new { type = "removeLast" }, () =>
         {
-            if (web_chat.CoreWebView2 == null)
-                return;
-            await web_chat.CoreWebView2.ExecuteScriptAsync(@"
-                (function(){
-                    const msgs = document.getElementsByClassName('chat-message');
-                    if (msgs.length > 0) { msgs[msgs.length - 1].remove(); }
-                })();");
-            await web_chat.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0, document.body.scrollHeight);");
+            if (_onScreen.Count > 0)
+                _onScreen.RemoveAt(_onScreen.Count - 1);
         });
 
         /// <summary>
@@ -381,21 +237,15 @@ namespace LetheChat
         public async Task<bool> RemoveMessage(Guid messageGuid)
         {
             var found = false;
-            await RunDom(async () =>
-            {
-                if (web_chat.CoreWebView2 == null)
-                    return;
-                var res = await web_chat.CoreWebView2.ExecuteScriptAsync(
-                    $"(function(){{ const el = document.querySelector('.chat-message[data-message-guid=\"{messageGuid}\"]'); if (!el) return false; el.remove(); return true; }})();");
-                found = res == "true";
-            });
+            var key = messageGuid.ToString();
+            await PostAsync(new { type = "remove", guid = key }, () => found = _onScreen.Remove(key));
             ClearLiveIf(messageGuid);
             return found;
         }
 
         #region *** Message edits (coalesced) ***
 
-        // Streaming edits are produced faster than WebView2 can apply them. Instead of piling them up, edits for the same
+        // Streaming edits are produced faster than the page can apply them. Instead of piling them up, edits for the same
         // message that are still waiting are merged (the newest wins). A "final" edit (one that renames the message to its
         // history guid) is never overwritten by a streaming edit, and edits for different messages are never merged.
         private sealed class PendingEdit(string messageHtml, string thinkingHtml, Guid? newGuid, Guid target)
@@ -434,9 +284,9 @@ namespace LetheChat
             if (target == Guid.Empty)
                 return false;
 
-            var messageHtml = Markdown.ToHtml(message, CustomMarkDownPipeline).SanitizeForJS();
+            var messageHtml = Markdown.ToHtml(message, CustomMarkDownPipeline);
             var thinkingHtml = !string.IsNullOrEmpty(thinking)
-                ? Markdown.ToHtml(thinking, CustomMarkDownPipeline).SanitizeForJS()
+                ? Markdown.ToHtml(thinking, CustomMarkDownPipeline)
                 : string.Empty;
 
             Task<bool> waiter;
@@ -490,7 +340,7 @@ namespace LetheChat
                 var ok = false;
                 try
                 {
-                    await RunDom(async () => ok = await ApplyEditAsync(edit)).ConfigureAwait(false);
+                    ok = await ApplyEditAsync(edit).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -502,42 +352,84 @@ namespace LetheChat
 
         private async Task<bool> ApplyEditAsync(PendingEdit edit)
         {
-            if (web_chat.CoreWebView2 == null)
-                return false;
-
-            var rename = edit.NewGuid.HasValue ? $"wrapper.setAttribute('data-message-guid', '{edit.NewGuid.Value}');" : string.Empty;
-            var script = $@"
-(function() {{
-  try {{
-    const wrapper = document.querySelector('.chat-message[data-message-guid=""{edit.Target}""]');
-    if (!wrapper) return false;
-    const content = wrapper.querySelector('.message-content');
-    if (!content) return false;
-    const msgTarget = content.querySelector('.message-raw');
-    if (msgTarget) {{ msgTarget.innerHTML = ""{edit.MessageHtml}""; }}
-    const thinkTarget = content.querySelector('.thinking-content');
-    if (thinkTarget) {{ thinkTarget.innerHTML = ""{edit.ThinkingHtml}""; }}
-    {rename}
-    window.scrollTo(0, document.body.scrollHeight);
-    return true;
-  }} catch (e) {{
-    console.error('EditMessage: exception', e);
-    return false;
-  }}
-}})();";
-
-            var res = await web_chat.CoreWebView2.ExecuteScriptAsync(script);
-            var ok = res == "true";
-            if (ok && edit.NewGuid.HasValue)
+            var applied = false;
+            var key = edit.Target.ToString();
+            await PostAsync(new
+            {
+                type = "update",
+                guid = key,
+                html = edit.MessageHtml,
+                thinkHtml = edit.ThinkingHtml,
+                newGuid = edit.NewGuid?.ToString()
+            }, () =>
+            {
+                var idx = _onScreen.IndexOf(key);
+                if (idx < 0)
+                    return;
+                applied = true;
+                if (edit.NewGuid.HasValue)
+                    _onScreen[idx] = edit.NewGuid.Value.ToString();
+            }).ConfigureAwait(false);
+            if (applied && edit.NewGuid.HasValue)
                 ClearLiveIf(edit.Target);
-            return ok;
+            return applied;
+        }
+
+        #endregion
+
+        #region *** Tool activity ***
+
+        /// <summary>
+        /// Shows a tool call as a running card on the given message (usually the live one).
+        /// A guid the page does not know (cancelled/reloaded placeholder) is ignored there.
+        /// </summary>
+        public Task ToolCallStarted(Guid messageGuid, ToolCallInfo call)
+        {
+            if (call == null)
+                return Task.CompletedTask;
+            return PostAsync(new
+            {
+                type = "toolStart",
+                guid = messageGuid.ToString(),
+                call = new ToolCardDto
+                {
+                    CallId = call.CallId,
+                    Name = call.FunctionName,
+                    Args = call.ArgumentsJson,
+                    Done = false
+                }
+            });
+        }
+
+        /// <summary>
+        /// Completes a running tool card with its result (or error). Matches the card by call id,
+        /// so a card displaced by a reload simply stays as it was.
+        /// </summary>
+        public Task ToolCallFinished(Guid messageGuid, ToolResultInfo result)
+        {
+            if (result == null)
+                return Task.CompletedTask;
+            return PostAsync(new
+            {
+                type = "toolEnd",
+                guid = messageGuid.ToString(),
+                callId = result.CallId,
+                name = result.FunctionName,
+                success = result.Success,
+                result = result.ResultJson,
+                error = result.Error,
+                durationMs = (long)result.Duration.TotalMilliseconds,
+                imagesHtml = ChatImageBroker.BuildThumbsHtml(result.Images)
+            });
         }
 
         #endregion
 
         /// <summary>
-        /// Rebuilds the page from the chat history and returns once the new document is loaded.
-        /// Anything that is not in the history (a placeholder being generated) is gone afterwards.
+        /// Rebuilds the message list from the chat history. Unlike the old NavigateToString rebuild this
+        /// keeps the loaded page: a placeholder being generated is dropped from the mirrored state, but the
+        /// page itself (scripts, scroll position semantics, theme) persists. Runs through the DOM gate:
+        /// CoreWebView2 is UI-thread-only and callers of this arrive on engine threads.
         /// </summary>
         public Task ReloadFullChat() => RunDom(ReloadCoreAsync);
 
@@ -549,33 +441,27 @@ namespace LetheChat
             // The page is rebuilt from the history: a placeholder is not part of it.
             SetLive(Guid.Empty);
 
-            var html = string.Empty;
-            var start = LLMEngine.History.CurrentSession.Messages.Count - Program.Settings.MaxMessagesOnScreen;
+            var messages = LLMEngine.History.CurrentSession.Messages;
+            var start = messages.Count - Program.Settings.MaxMessagesOnScreen;
             if (start < 0)
                 start = 0;
-            for (int i = start; i < LLMEngine.History.CurrentSession.Messages.Count; i++)
-            {
-                if (!LLMEngine.History.CurrentSession.Messages[i].Hidden || Program.Settings.ShowHiddenMessages)
-                    html += AddHtmlMessage(LLMEngine.History.CurrentSession.Messages[i]);
-            }
-            html = InjectDialogCSS(html);
+            var window = new List<SingleMessage>(messages.Count - start);
+            for (int i = start; i < messages.Count; i++)
+                window.Add(messages[i]);
+            var dtos = ChatRender.BuildView(window, Program.Settings.ShowHiddenMessages);
 
-            // NavigateToString returns immediately. Scripts executed before the new document is up would hit the old
-            // one (or nothing), so wait for the navigation to complete before releasing the DOM gate.
-            var navDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnNavCompleted(object? s, CoreWebView2NavigationCompletedEventArgs e) => navDone.TrySetResult(e.IsSuccess);
-            web_chat.CoreWebView2!.NavigationCompleted += OnNavCompleted;
-            try
+            // Inside the gate: no PostAsync here (the gate is not reentrant).
+            var json = WebChatProtocol.Serialize(new
             {
-                web_chat.NavigateToString(html);
-                var finished = await Task.WhenAny(navDone.Task, Task.Delay(10000));
-                if (finished != navDone.Task)
-                    Debug.WriteLine("ReloadFullChat: navigation did not complete in time.");
-            }
-            finally
-            {
-                web_chat.CoreWebView2.NavigationCompleted -= OnNavCompleted;
-            }
+                type = "reset",
+                fontSize = Program.Settings.FontSize,
+                background = Program.Settings.BackgroundFile,
+                messages = dtos
+            });
+            _onScreen.Clear();
+            foreach (var dto in dtos)
+                _onScreen.Add(dto.Guid);
+            SendCore(json);
         }
 
         private void OpenEditMessageMenu(Guid messageGuid)
@@ -618,7 +504,6 @@ namespace LetheChat
                 Path.Combine(AppContext.BaseDirectory, "data"),
                 CoreWebView2HostResourceAccessKind.Allow);
 
-            web_chat.CoreWebView2.DOMContentLoaded += OnWebChatContentLoaded!;
             web_chat.CoreWebView2.WebMessageReceived += OnWebChatWebMessageReceived!;
             web_chat.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
             web_chat.CoreWebView2.NavigationStarting += OnNavigationStarting;
@@ -627,6 +512,7 @@ namespace LetheChat
                 CoreWebView2WebResourceContext.Image);
             web_chat.CoreWebView2.WebResourceRequested += OnChatImageRequested;
             web_chat.ZoomFactor = 1D;
+            web_chat.CoreWebView2.Navigate(PageUrl);
         }
 
         public Task LoadHistoryToUI() => ReloadFullChat();
@@ -639,74 +525,27 @@ namespace LetheChat
         /// target of <see cref="EditMessage"/> calls that do not name one</param>
         public async Task SendMessageToUI(SingleMessage singleMessage, bool live = false)
         {
-            string img = "gears.png";
-            switch (singleMessage.Role)
+            var dto = ChatRender.ToDto(singleMessage);
+            await PostAsync(new { type = "append", message = dto }, () =>
             {
-                case AuthorRole.User:
-                    img = MainForm.User?.Icon ?? "gears.png";
-                    break;
-                case AuthorRole.Assistant:
-                    img = MainForm.Bot?.Icon ?? "gears.png";
-                    break;
-                //case AuthorRole.Tool:
-                case AuthorRole.Tool:
-                    img = "tools.png";
-                    break;
-            }
-            var text = Markdown.ToHtml(ChatRender.GetMessagePrefix(singleMessage) + singleMessage.Message, WebUI.CustomMarkDownPipeline);
-            var thumbs = ChatImageBroker.BuildThumbsHtml(singleMessage);
-            var coremsg = $@"
-                    <div class='portrait'>
-                        <img src='https://appassets.test/img/{img}' alt='Portrait' width='60'>
-                    </div>
-                    <div class='message-content'>
-                        <div class='message-raw'>
-                            {text}
-                        </div>
-                        {thumbs}
-                    </div>";
-
-            if (singleMessage.Role == AuthorRole.Assistant && !string.IsNullOrEmpty(LLMEngine.Instruct.ThinkingStart))
-            {
-                coremsg = $@"
-                    <div class='portrait'>
-                        <img src='https://appassets.test/img/{img}' alt='Portrait' width='60'>
-                    </div>
-                    <div class='message-content'>
-                        <div class='thinking-box'>
-                            <div class='thinking-header' onclick='this.parentElement.classList.toggle(""expanded"")'>
-                                {LLMEngine.Bot.Name} is thinking... (click to expand)
-                            </div>
-                            <div class='thinking-content'> 
-                            </div>
-                        </div>
-                        <div class='message-raw'>
-                            {text}
-                        </div>
-                        {thumbs}
-                    </div>";
-            }
-
-            coremsg = coremsg.SanitizeForJS();
-            var script = $"addHtmlAfterLastChatMessage(\"{coremsg}\", \"{singleMessage.Guid}\");";
-            await RunDom(async () =>
-            {
-                if (web_chat.CoreWebView2 == null)
-                    return;
-                await web_chat.CoreWebView2.ExecuteScriptAsync(script);
+                _onScreen.Add(dto.Guid);
                 // The page owns the element now: edits can address it.
                 if (live)
                     SetLive(singleMessage.Guid);
-                await web_chat.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0, document.body.scrollHeight);");
             });
         }
 
-
         #region *** Event Handlers for WebView2 ***
+
+        private static bool IsInternalUri(string url) =>
+            url.StartsWith("https://appassets.test/", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("https://" + ChatImageBroker.HostName + "/", StringComparison.OrdinalIgnoreCase);
 
         private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
         {
             var url = e.Uri;
+            if (IsInternalUri(url))
+                return; // our own page and its assets
             if (url.StartsWith("https://") || url.StartsWith("http://"))
             {
                 e.Cancel = true; // Prevent the WebView2 control from opening the link
@@ -722,19 +561,13 @@ namespace LetheChat
         {
             e.Handled = true; // Prevent the WebView2 control from opening the link
             var url = e.Uri;
+            if (IsInternalUri(url))
+                return;
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = url,
                 UseShellExecute = true
             });
-        }
-
-        private async void OnWebChatContentLoaded(object sender, CoreWebView2DOMContentLoadedEventArgs e)
-        {
-            if (web_chat?.CoreWebView2 != null)
-            {
-                await web_chat.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0, document.body.scrollHeight);");
-            }
         }
 
         /// <summary>
@@ -756,7 +589,16 @@ namespace LetheChat
                 if (string.IsNullOrEmpty(message))
                     return;
                 var json = JsonConvert.DeserializeObject<Dictionary<string, object>>(message);
-                if (json == null || !json.TryGetValue("type", out object? value) || value.ToString() != "EditMessage")
+                if (json == null || !json.TryGetValue("type", out object? value))
+                    return;
+
+                if (value.ToString() == "ready")
+                {
+                    _ = OnPageReady();
+                    return;
+                }
+
+                if (value.ToString() != "EditMessage")
                     return;
                 if (!json.TryGetValue("guid", out object? guidObj))
                     return;

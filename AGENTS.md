@@ -47,6 +47,7 @@ Windows desktop LLM chat app (WinForms + WPF hybrid) built on the `LetheAISharp`
 - **Entry point**: `Program.cs` → `ApplicationConfiguration.Initialize()` → `DataFiles.LoadDB()` → `MainForm`.
 - **Global state**: `Program.Settings` (`LetheChatSettings`), `Program.BigForm` (the `MainForm` instance), `Program.LlamaCppProcess`, `Program.Audio`.
 - **Library bridge**: everything LLM-related goes through `LetheAISharp.LLM.LLMEngine` (referenced from the sibling library). See `LetheAISharp/AGENTS.md` for library-level guidance.
+- **Chat rendering**: `src/helpers/WebUI.cs` drives the WebView2 chat log as a data-driven page (`data/webchat/chat.html|css|js`, loaded once via the `appassets.test` virtual host). C# renders markdown with Markdig and posts JSON commands (`append`/`update`/`remove`/`removeLast`/`reset`/`toolStart`/`toolEnd`/`theme`) with `PostWebMessageAsJson`; DTOs and serialization live in `src/helpers/WebUIMessages.cs`, history→DTO mapping (incl. folding hidden tool-call messages into tool cards) in `src/helpers/ChatRender.cs`. The page posts back `ready` (handshake; commands queue until then) and `EditMessage` (dblclick/edit button). Never inject JS string literals into the page.
 - **Data loading**: `DataFiles.LoadDB()` reads JSON assets from `data/` subfolders (`chars`, `instruct`, `params`, `worlds`, `sysprompts`, `websites`, `pointsystems`) at runtime.
 - **Settings**: `settings.json` is read/written in the working directory at startup.
 - **Plugin DLLs**: loaded at runtime from `plugins/`. The shared `../Plugin.targets` auto-copies plugin project outputs (`WaifuPlugin`, etc.) into `LetheChat-Dev/bin/$(Configuration)/net10.0-windows10.0.17763.0/plugins/` after build.
@@ -60,6 +61,7 @@ Windows desktop LLM chat app (WinForms + WPF hybrid) built on the `LetheAISharp`
   - `src/character/`, `src/files/`, `src/helpers/`, `src/security/`, `src/slash/`, `src/types/`, `src/web/` — domain modules.
   - `src/GBNF/` — grammar-related code.
 - `data/` — runtime content (characters, instruction formats, sampler params, worlds, system prompts, etc.) copied to output via `CopyToOutputDirectory=PreserveNewest`.
+- `data/webchat/` — the chat log frontend (static `chat.html`/`chat.css`/`chat.js` + vendored highlight.js in `lib/`), served through the `appassets.test` virtual host. `chat.js` supports a `?demo` query param for standalone browser testing (no WebView2 bridge).
 - `mods/`, `plugins/` — runtime extension points, also copied to output.
 
 ## UI preference
