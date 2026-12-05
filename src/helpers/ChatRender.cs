@@ -140,12 +140,7 @@ namespace LetheChat
                 // Tool result message: its data already rides on the assistant message's records.
                 if (msg.Role == AuthorRole.Tool)
                 {
-                    if (showHidden)
-                    {
-                        // Raw debug row (the historical display of hidden content), real guid.
-                        result.Add(ToDto(msg));
-                    }
-                    else
+                    if (!showHidden)
                     {
                         // Fold into pending only for legacy logs lacking the assistant message.
                         foreach (var record in msg.ToolCalls)
@@ -154,6 +149,11 @@ namespace LetheChat
                                 continue;
                             pending.Add(CardFromRecord(record));
                         }
+                    }
+                    else
+                    {
+                        // No longer needed as tool results are embedded into the tool call message.
+                        // result.Add(ToDto(msg));
                     }
                     continue;
                 }
