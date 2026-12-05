@@ -15,7 +15,7 @@ The persona focus does not come at the expense of capability. When the model and
 ## Built-in toolsets
 
 - **Web Search:** web search (DuckDuckGo, or Brave with an API key), full page extraction, current date.
-- **Memory Tools:** the model can save memories on its own, search them (also by date), and create reminders and schedule entries. The persona can decide by itself that something is worth remembering. Combined with future-dated memories, this enables genuine reminders; see [Memory Life Cycle](memory-lifecycle.md).
+- **Memory Tools:** the model can save memories on its own, search them (also by date), and create reminders and schedule entries. The persona can decide by itself that something is worth remembering. Combined with future-dated memories, this enables genuine reminders; see [Memory Life Cycle](memory-system.md#memory-life-cycle).
 - **Media:** viewing images.
 - **Skills:** see below.
 - **App tools:** a drawing canvas, sandboxed file tools (limited to a workspace folder, with confirmation before opening anything), location, and a timer/lock plugin.

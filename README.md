@@ -114,7 +114,7 @@ Lethe Chat **manages llama.cpp for you**. Point it at your `llama-server.exe` an
 ## 🎭 Roleplay done right
 
 - **Full character editor** — bio, avatar, system prompt, style, samplers, TTS voice, lorebooks, moods, schedules, tools, background tasks, per character
-- **Group chats** — multiple characters, with speaker selection by turn order, mention, or the LLM itself
+- **[Group chats](docs/group-chats.md)** — multiple characters in one conversation, with speaker selection by turn order, mention, or the LLM itself. Toggles on and off mid-story without losing anything
 - **SillyTavern-compatible lorebooks** — import World Info files, with And/Or/Not logic, trigger chances, durations, and optional keyword-less semantic triggering
 - **Modular mood system & daily schedules** — characters that change over time and know what time it is
 - **Output filters** — anti-slop phrase lists, formatting fixes, optional emoji removal
@@ -185,7 +185,7 @@ A memory system you can't inspect is a black box. Lethe Chat opens it up:
 
 The full documentation lives in [`docs/`](docs/README.md):
 
-**Memory** — [The Memory System](docs/memory-system.md) · [Topical Memory (RAG + Keywords)](docs/topical-memory.md) · [Memory Life Cycle](docs/memory-lifecycle.md) · [Prompt Assembly](docs/prompt-assembly.md)
+**Memory** — [The Memory System](docs/memory-system.md) (five tiers, topical recall, life cycle — the flagship doc) · [Prompt Assembly](docs/prompt-assembly.md)
 **The Persona** — [Background Agent](docs/background-agent.md) · [Characters & Roleplay](docs/characters-and-roleplay.md)
 **The Harness** — [Tools, Skills & Agents](docs/tools-and-skills.md) · [llama.cpp Management](docs/llamacpp-management.md)
 **The Fine Print** — [Privacy & Encryption](docs/privacy-and-encryption.md) · [Transparency & Control](docs/transparency-and-control.md) · [Limitations](docs/limitations.md)

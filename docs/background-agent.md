@@ -8,7 +8,7 @@ Tasks are assigned **per character**, in the character editor:
 
 ### Research tasks
 
-Research tasks look at the current or the last archived session, find topics the character could learn more about, search the web, merge the results into a coherent summary and store them as "eureka" memories (see [Memory Life Cycle](memory-lifecycle.md)). The next time you chat, the character can bring up what it found, in its own words, when the conversation gets close to the topic.
+Research tasks look at the current or the last archived session, find topics the character could learn more about, search the web, merge the results into a coherent summary and store them as "eureka" memories (see [Memory Life Cycle](memory-system.md#memory-life-cycle)). The next time you chat, the character can bring up what it found, in its own words, when the conversation gets close to the topic.
 
 ### Journal task
 

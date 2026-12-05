@@ -47,6 +47,6 @@ Almost everything described in this documentation (memory tiers, retrieval, prom
 ## Reading guide
 
 - New to the app: start with [Getting Started](getting-started.md).
-- Curious about the memory: read [The Memory System](memory-system.md), then [Topical Memory](topical-memory.md) and [Memory Life Cycle](memory-lifecycle.md).
+- Curious about the memory: read [The Memory System](memory-system.md) — the flagship deep-dive covering the five tiers, topical recall, and the memory life cycle.
 - Want the agentic side: [Tools, Skills and Agents](tools-and-skills.md) and [The Background Agent](background-agent.md).
 - Setting up models: [llama.cpp Management](llamacpp-management.md).

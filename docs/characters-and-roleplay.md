@@ -18,11 +18,9 @@ Characters own their history and their memories. Switching characters switches t
 
 ## Group chats
 
-Several characters can share one conversation:
+Several characters can share one conversation: your current character stays the host and owns the shared history, guests bring their own memories and moods, and you can toggle the whole thing on and off mid-story. Turn-taking can be manual, by name mention, round robin, or decided by the LLM itself.
 
-- The next speaker can be chosen manually, in turn order, by name mention, or by the LLM itself.
-- A limit on consecutive bot replies prevents the characters from talking to each other forever.
-- The primary persona owns the shared history, and each character keeps its own memory.
+Group chat has enough depth to deserve its own document — including why text completion is its natural home: see [Group Chats](group-chats.md).
 
 ## Scenarios, prompts, formats and samplers
 

@@ -4,7 +4,7 @@ On every turn, the library rebuilds the full prompt from scratch. Nothing is cac
 
 1. **Context plugins** run first. They can adjust the input, add to the system prompt, or post-process output. The skills plugin and the anti-slop / formatting filters work this way.
 2. **The character's brain** decides what to bring up, such as pending insights (eureka memories) or a welcome-back message.
-3. **Retrieval** runs: semantic search, the fact two-hop lookup, keyword triggers and sticky entries. See [Topical Memory](topical-memory.md).
+3. **Retrieval** runs: semantic search, the fact two-hop lookup, keyword triggers and sticky entries. See [Topical Memory](memory-system.md#topical-memory-rag--keywords).
 4. **The system prompt** is built in layers:
    - base persona prompt
    - the character's personal notes
