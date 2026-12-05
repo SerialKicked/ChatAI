@@ -10,6 +10,7 @@ All LLM-side heavy lifting is done by the [LetheAISharp](https://github.com/Seri
 |----------|----------|
 | [Overview](overview.md) | What Lethe Chat is, its design philosophy, and what makes it different |
 | [Getting Started](getting-started.md) | Requirements, installation, first launch, choosing a backend |
+| [Tutorial: Your First Companion Character](tutorial-first-character.md) | Step-by-step walkthrough: create a character with memory, tools, and background tasks |
 | [The Memory System](memory-system.md) | The multi-tier memory architecture: sessions, summaries, facts, period summaries |
 | [Topical Memory](topical-memory.md) | Keyword triggers (lorebooks) and semantic search (RAG), and how they work together |
 | [Memory Life Cycle](memory-lifecycle.md) | Insertion modes, natural memories, decay, pruning, future-dated memories |

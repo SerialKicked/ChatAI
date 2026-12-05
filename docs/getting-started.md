@@ -39,7 +39,7 @@ A sensible first-run order:
 
 1. **Pick a backend** in the settings and point the app at it.
 2. **Load a model** (or let the app launch llama-server for you; see [llama.cpp Management](llamacpp-management.md)).
-3. **Pick or create a character.** The bundled characters are usable starting points; the character editor is documented in [Characters and Roleplay](characters-and-roleplay.md).
+3. **Pick or create a character.** The bundled characters are usable starting points; the character editor is documented in [Characters and Roleplay](characters-and-roleplay.md). For a guided walkthrough, see [Tutorial: Your First Companion Character](tutorial-first-character.md).
 4. **Chat.** Sessions, summaries and memories build up automatically as you go. Nothing needs to be configured for the memory system to start working.
 
 ## Choosing a backend

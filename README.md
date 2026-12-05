@@ -162,7 +162,7 @@ A memory system you can't inspect is a black box. Lethe Chat opens it up:
 2. **Point it at a backend** — llama.cpp recommended; the app can run `llama-server.exe` for you.
 3. **Pick a character and chat.** Sessions, summaries and memories build up automatically. Nothing to configure.
 
-[**Full getting started guide →**](docs/getting-started.md)
+[**Full getting started guide →**](docs/getting-started.md) · [**Tutorial: build your first companion character →**](docs/tutorial-first-character.md)
 
 ### Supported backends
 
