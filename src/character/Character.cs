@@ -144,6 +144,13 @@ namespace LetheChat.Files
                     return;
                 }
 
+                // Brand-new protected character (or history removed externally): no files at all, start with a fresh history
+                if (Protected && !File.Exists(encPath) && !File.Exists(bakPath))
+                {
+                    base.LoadChatHistory(path);
+                    return;
+                }
+
                 // Show dialog box telling the password is wrong and then exit the app forcefully to prevent any further damage to the file
                 MessageBox.Show("Incorrect password. The file could not be decrypted (wrong password or corrupted file). The app will shut down to prevent damage.", "Decryption Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 // error code 86 = incorrect password

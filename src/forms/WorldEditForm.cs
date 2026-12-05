@@ -136,6 +136,8 @@ namespace LetheChat.Forms
 
         private void SaveWorldEntry()
         {
+            if (lb_worldentries.SelectedIndex < 0 || lb_worldentries.SelectedIndex >= _sortedToOriginalIndexMap.Count)
+                return;
             SelectedWorldEntryEditor.Name = ed_wentryname.Text;
             SelectedWorldEntryEditor.Category = MemoryType.WorldInfo;
             SelectedWorldEntryEditor.Insertion = MemoryInsertion.Trigger;

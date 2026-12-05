@@ -71,7 +71,8 @@ namespace LetheChat.AgentPlugins
             {
                 var sprompt = await GetGoalSpecificSystemPrompt(owner, item, sessioncount * 2).ConfigureAwait(false);
                 var rec = await GetGoalDetail(sprompt, item).ConfigureAwait(false);
-                goaldetails.Add(rec);
+                if (rec != null)
+                    goaldetails.Add(rec);
                 // Cancellation requested?
                 if (ct.IsCancellationRequested)
                     return;
@@ -82,6 +83,8 @@ namespace LetheChat.AgentPlugins
             for (var i = 0; i < goaldetails.Count; i++)
             {
                 var item = goaldetails[i];
+                if (item == null)
+                    continue;
                 var memunit = new MemoryUnit()
                 {
                     Name = item.GoalTitle,
@@ -108,7 +111,7 @@ namespace LetheChat.AgentPlugins
 
         }
 
-        private static async Task<GoalRecord> GetGoalDetail(string systemprompt, string goalinfo)
+        private static async Task<GoalRecord?> GetGoalDetail(string systemprompt, string goalinfo)
         {
             var goalrecord = new GoalRecord();
 
@@ -127,11 +130,18 @@ namespace LetheChat.AgentPlugins
             var ct = promptbuild.PromptToQuery(AuthorRole.Assistant, (LLMEngine.Sampler.Temperature > 0.75) ? 0.75 : LLMEngine.Sampler.Temperature, replyln);
             var finalstr = await LLMEngine.SimpleQuery(ct).ConfigureAwait(false);
             finalstr = finalstr.RemoveThinkingBlocks();
-            goalrecord = JsonConvert.DeserializeObject<GoalRecord>(finalstr);
-            return goalrecord!;
+            try
+            {
+                goalrecord = JsonConvert.DeserializeObject<GoalRecord>(finalstr);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            return goalrecord;
         }
 
-        private static async Task<GoalList> GetGoalList(string systemprompt, string query)
+        private static async Task<GoalList?> GetGoalList(string systemprompt, string query)
         {
             var goallist = new GoalList();
 
@@ -150,8 +160,17 @@ namespace LetheChat.AgentPlugins
             var ct = promptbuild.PromptToQuery(AuthorRole.Assistant, (LLMEngine.Sampler.Temperature > 1.0) ? 1 : LLMEngine.Sampler.Temperature, replyln);
             var finalstr = await LLMEngine.SimpleQuery(ct).ConfigureAwait(false);
             finalstr = finalstr.RemoveThinkingBlocks();
-            goallist = JsonConvert.DeserializeObject<GoalList>(finalstr);
-            return goallist!;
+            try
+            {
+                goallist = JsonConvert.DeserializeObject<GoalList>(finalstr);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            if (goallist != null)
+                goallist.Goals ??= [];
+            return goallist;
         }
 
         private static string GetSystemPromptContent(int maxsession)

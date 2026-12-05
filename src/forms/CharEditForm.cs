@@ -114,6 +114,8 @@ namespace LetheChat.Forms
             var idwant = 0;
             if (Forceid != "")
                 idwant = cb_charlist.Items.IndexOf(Forceid);
+            if (idwant < 0)
+                idwant = 0;
             if (cb_charlist.Items.Count > 0)
             {
                 cb_charlist.SelectedIndex = idwant;

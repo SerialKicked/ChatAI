@@ -73,7 +73,7 @@ namespace LetheChat.AgentPlugins
 
             // add user specific goals
             req = "Based on the information provided, write a list of things that you want {{user}} to do or become for you. This can also include any personal topic where you want to question or challenge {{user}}'s perspective. Order the list from most to least important.";
-            goallist = await GetGoalList(mainPrompt, req).ConfigureAwait(false);
+            goallist = await GetGoalList(mainPrompt, req).ConfigureAwait(false) ?? new();
             if (goallist.Goals.Count > 2)
                 goallist.Goals = [.. goallist.Goals.Take(2)];
             allgoals.AddRange(goallist.Goals);
@@ -84,7 +84,7 @@ namespace LetheChat.AgentPlugins
             // grab the list of sessions to analyze
             var prevsessions = sessions.Skip(Math.Max(0, sessions.Count - 1 - grabcount)).Take(grabcount).ToList();
             if (rpmode == RPHandling.Never)
-                prevsessions.RemoveAll(s => !s.MetaData.IsRoleplaySession);
+                prevsessions.RemoveAll(s => s.MetaData.IsRoleplaySession);
             if (prevsessions.Count > 0)
             {
                 allgoals.AddRange(prevsessions[^1].MetaData.FutureGoals);
@@ -95,7 +95,8 @@ namespace LetheChat.AgentPlugins
             {
                 var sprompt = await GetGoalSpecificSystemPrompt(owner, rpmode, item, sessioncount * 2).ConfigureAwait(false);
                 var rec = await GetGoalDetail(sprompt, item).ConfigureAwait(false);
-                goaldetails.Add(rec);
+                if (rec != null)
+                    goaldetails.Add(rec);
                 // Cancellation requested?
                 if (ct.IsCancellationRequested)
                     return;
@@ -134,7 +135,7 @@ namespace LetheChat.AgentPlugins
 
         }
 
-        private static async Task<GoalRecord> GetGoalDetail(string systemprompt, string goalinfo)
+        private static async Task<GoalRecord?> GetGoalDetail(string systemprompt, string goalinfo)
         {
             var goalrecord = new GoalRecord();
 
@@ -153,11 +154,18 @@ namespace LetheChat.AgentPlugins
             var ct = promptbuild.PromptToQuery(AuthorRole.Assistant, (LLMEngine.Sampler.Temperature > 0.75) ? 0.75 : LLMEngine.Sampler.Temperature, replyln);
             var finalstr = await LLMEngine.SimpleQuery(ct).ConfigureAwait(false);
             finalstr = finalstr.RemoveThinkingBlocks();
-            goalrecord = JsonConvert.DeserializeObject<GoalRecord>(finalstr);
-            return goalrecord!;
+            try
+            {
+                goalrecord = JsonConvert.DeserializeObject<GoalRecord>(finalstr);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            return goalrecord;
         }
 
-        private static async Task<GoalList> GetGoalList(string systemprompt, string query)
+        private static async Task<GoalList?> GetGoalList(string systemprompt, string query)
         {
             var goallist = new GoalList();
 
@@ -176,8 +184,17 @@ namespace LetheChat.AgentPlugins
             var ct = promptbuild.PromptToQuery(AuthorRole.Assistant, (LLMEngine.Sampler.Temperature > 1.0) ? 1 : LLMEngine.Sampler.Temperature, replyln);
             var finalstr = await LLMEngine.SimpleQuery(ct).ConfigureAwait(false);
             finalstr = finalstr.RemoveThinkingBlocks();
-            goallist = JsonConvert.DeserializeObject<GoalList>(finalstr);
-            return goallist!;
+            try
+            {
+                goallist = JsonConvert.DeserializeObject<GoalList>(finalstr);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            if (goallist != null)
+                goallist.Goals ??= [];
+            return goallist;
         }
 
         private static string GetSystemPromptContent(RPHandling rpHandling, int maxsession)

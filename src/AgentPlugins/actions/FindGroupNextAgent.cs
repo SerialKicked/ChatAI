@@ -76,8 +76,26 @@ namespace LetheChat.AgentPlugins
                 llmparams.Grammar = "root ::= [^0-9]* [0-9]";
             }
 
-            var finalstr = await LLMEngine.SimpleQuery(query, ct).ConfigureAwait(false);
-            finalstr = finalstr.RemoveThinkingBlocks().Trim();
+            string finalstr;
+            try
+            {
+                finalstr = await LLMEngine.SimpleQuery(query, ct).ConfigureAwait(false);
+                finalstr = finalstr.RemoveThinkingBlocks().Trim();
+            }
+            finally
+            {
+                // Always restore the saved chat context, even on empty responses, cancellation, or errors
+                if (LLMEngine.Client!.SupportsStateSave && savedKV)
+                {
+                    await Task.Delay(50, CancellationToken.None);
+                    var doneKV = await LLMEngine.Client.LoadKVState(0);
+                    if (doneKV)
+                    {
+                        await LLMEngine.Client.ClearKVStates();
+                    }
+                    await Task.Delay(50, CancellationToken.None);
+                }
+            }
             if (string.IsNullOrWhiteSpace(finalstr))
                 return null;
             if (param.AllowFullAnalysis)
@@ -90,17 +108,6 @@ namespace LetheChat.AgentPlugins
             {
                 // retrieve the last character from the response as it should be the number
                 finalstr = finalstr[^1].ToString();
-            }
-
-            if (LLMEngine.Client!.SupportsStateSave && savedKV)
-            {
-                await Task.Delay(50, ct);
-                var doneKV = await LLMEngine.Client.LoadKVState(0);
-                if (doneKV)
-                {
-                    await LLMEngine.Client.ClearKVStates();
-                }
-                await Task.Delay(50, ct);
             }
 
             if (int.TryParse(finalstr.Trim(), out int selectedindex) && selectedindex <= lstpeople.Count && selectedindex > 0)

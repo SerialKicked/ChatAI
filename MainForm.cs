@@ -736,7 +736,7 @@ namespace LetheChat
                 _impersonatemode = false;
                 InvokeUI(() =>
                 {
-                    ed_input.Text = inferenceResults.ThinkingContent?.ToWinFormat() ?? string.Empty + inferenceResults.Response.ToWinFormat();
+                    ed_input.Text = (inferenceResults.ThinkingContent?.ToWinFormat() ?? string.Empty) + inferenceResults.Response.ToWinFormat();
                     statusbar.Items[1].Text = $"Generation: {_responselength.TotalSeconds:F2}s";
                 });
                 LLMEngine.InvalidatePromptCache();
@@ -801,7 +801,15 @@ namespace LetheChat
                 InvokeUI(() => statusbar.Items[1].Text = $"Generation: {_responselength.TotalSeconds:F2}s");
                 if (Program.Settings.UseTTS && !string.IsNullOrEmpty(Bot?.TTSVoice) && LLMEngine.Client?.SupportsTTS == true)
                 {
-                    await OutputTTS(stringfix);
+                    try
+                    {
+                        await OutputTTS(stringfix);
+                    }
+                    catch (Exception ex)
+                    {
+                        // TTS failures must not crash the app (this handler is async void)
+                        LLMEngine.Logger?.LogError($"TTS generation failed: {ex.Message}");
+                    }
                 }
             }
             Bot?.SaveChatHistory();
