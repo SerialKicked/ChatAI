@@ -997,7 +997,7 @@ namespace LetheChat
                 {
                     // ready a new message for the bot's response
                     PrepareResponse();
-                    var thinking = new SingleMessage(AuthorRole.Assistant, "*" + LLMEngine.Bot.GetIdentifier() + " is thinking...*");
+                    var thinking = new SingleMessage(AuthorRole.Assistant, "*" + LLMEngine.Bot.GetIdentifier() + " is reading your message...*");
                     await webUI.SendMessageToUI(thinking, live: true);
                     ed_input.Text = string.Empty;
                     if (!await RunTurnAsync(LLMEngine.AddBotMessage))
